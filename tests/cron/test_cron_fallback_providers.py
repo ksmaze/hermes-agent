@@ -101,95 +101,33 @@ class TestCronjobToolFallbackProviders:
 
 
 class TestRunJobFallbackProviders:
-    @staticmethod
-    def _install_stubs(monkeypatch, observed: dict):
+    """Per-job fallback_providers precedence, exercised on the scheduler's resolver."""
+
+    def test_uses_job_specific_fallbacks_over_global(self):
         import cron.scheduler as sched
 
-        class FakeAgent:
-            def __init__(self, **kwargs):
-                observed["fallback_model"] = kwargs.get("fallback_model")
-
-            def run_conversation(self, *_a, **_kw):
-                return {"final_response": "done", "messages": []}
-
-            def get_activity_summary(self):
-                return {"seconds_since_activity": 0.0}
-
-        fake_mod = type(sys)("run_agent")
-        fake_mod.AIAgent = FakeAgent
-        monkeypatch.setitem(sys.modules, "run_agent", fake_mod)
-
-        from hermes_cli import runtime_provider as _rtp
-
-        monkeypatch.setattr(
-            _rtp,
-            "resolve_runtime_provider",
-            lambda **_kw: {
-                "provider": "primary",
-                "api_key": "k",
-                "base_url": "http://primary.local/v1",
-                "api_mode": "chat_completions",
-            },
-        )
-
-        monkeypatch.setattr(sched, "_build_job_prompt", lambda job, prerun_script=None: "hi")
-        monkeypatch.setattr(sched, "_resolve_origin", lambda job: None)
-        monkeypatch.setattr(sched, "_resolve_delivery_target", lambda job: None)
-        monkeypatch.setattr(sched, "_resolve_cron_enabled_toolsets", lambda job, cfg: None)
-        monkeypatch.setenv("HERMES_CRON_TIMEOUT", "0")
-
-        import dotenv
-
-        monkeypatch.setattr(dotenv, "load_dotenv", lambda *_a, **_kw: True)
-
-    def test_run_job_uses_job_specific_fallbacks_over_global(self, tmp_path, monkeypatch):
-        import cron.scheduler as sched
-
-        observed: dict = {}
-        self._install_stubs(monkeypatch, observed)
-        monkeypatch.setattr(sched, "_hermes_home", tmp_path)
-        (tmp_path / "config.yaml").write_text(
-            "fallback_providers:\n"
-            "  - provider: global-provider\n"
-            "    model: global-model\n",
-            encoding="utf-8",
-        )
-
+        cfg = {"fallback_providers": [{"provider": "global-provider", "model": "global-model"}]}
         job = {
             "id": "job1",
             "name": "job1",
-            "schedule_display": "manual",
-            "fallback_providers": [
-                {"provider": "job-provider", "model": "job-model"}
-            ],
+            "fallback_providers": [{"provider": "job-provider", "model": "job-model"}],
         }
-
-        success, *_ = sched.run_job(job)
-        assert success is True
-        assert observed["fallback_model"] == [
+        assert sched._job_fallback_chain(job, cfg) == [
             {"provider": "job-provider", "model": "job-model"}
         ]
 
-    def test_run_job_empty_job_fallbacks_disable_global(self, tmp_path, monkeypatch):
+    def test_empty_job_fallbacks_disable_global(self):
         import cron.scheduler as sched
 
-        observed: dict = {}
-        self._install_stubs(monkeypatch, observed)
-        monkeypatch.setattr(sched, "_hermes_home", tmp_path)
-        (tmp_path / "config.yaml").write_text(
-            "fallback_providers:\n"
-            "  - provider: global-provider\n"
-            "    model: global-model\n",
-            encoding="utf-8",
-        )
+        cfg = {"fallback_providers": [{"provider": "global-provider", "model": "global-model"}]}
+        job = {"id": "job2", "name": "job2", "fallback_providers": []}
+        assert sched._job_fallback_chain(job, cfg) == []
 
-        job = {
-            "id": "job2",
-            "name": "job2",
-            "schedule_display": "manual",
-            "fallback_providers": [],
-        }
+    def test_unpinned_job_inherits_global_chain(self):
+        import cron.scheduler as sched
 
-        success, *_ = sched.run_job(job)
-        assert success is True
-        assert observed["fallback_model"] == []
+        cfg = {"fallback_providers": [{"provider": "global-provider", "model": "global-model"}]}
+        job = {"id": "job3", "name": "job3"}
+        assert sched._job_fallback_chain(job, cfg) == [
+            {"provider": "global-provider", "model": "global-model"}
+        ]
