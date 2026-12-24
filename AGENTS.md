@@ -262,15 +262,25 @@ When merging upstream releases, these behaviors must be preserved.
 | 2026-04 | v2026.4.16 | Previous merge |
 | 2026-04 | v2026.4.13 | Previous merge |
 
-### Dropped in v1.1.0 merge (upstream deleted the stack)
+### Local plugins replacing dropped fork patches (v1.1.0 merge)
 
-- **`browser_scan` tool**: upstream v1.1.0 (`68500d9ff94`) deleted the entire built-in
-  browser tool stack (`browser_navigate/snapshot/click/type/scroll/back/press/get_images/vision/console`,
-  `tools/browser_camofox*.py`, and every module serving them). `tools/browser_tool.py` is now an
-  11-line old-updater compatibility stub; `browser_exec` (browser-use harness) plus `browser_cdp`,
-  `browser_dialog`, `browser_vault` are the replacement surface. The fork's `browser_scan`
-  (and `tools/browser_camofox.py` + `tests/test_browser_scan_tool.py`) was dropped because it
-  cannot exist without that stack. Re-add only if `browser_exec` is installed and wanted.
+Upstream v1.1.0 (`68500d9ff94`) deleted the entire built-in browser tool stack
+(`browser_navigate/snapshot/click/type/scroll/back/press/get_images/vision/console`,
+`tools/browser_camofox*.py`, and every module serving them); `tools/browser_tool.py` is now an
+11-line old-updater compatibility stub. The fork's Camofox backend + `browser_scan` now live in
+**local user plugins** (not repo patches, so upstream merges never conflict with them):
+
+- `~/.hermes/plugins/camofox/` — KsMaze's own Camofox plugin (vendored from the fork's pre-v1.1.0
+  `tools/browser_camofox.py` + the fork's `browser_scan`), registers the 11 `browser_*` tools in
+  the `camofox` toolset against `CAMOFOX_URL`. Deliberately NOT the official catalog `camofox`
+  plugin. The directory name `camofox` satisfies the left-core migration row, so
+  `hermes update`/startup will not install the catalog plugin.
+- `~/.hermes/plugins/model-providers/custom-capabilities/` — model-provider plugin overriding the
+  bundled `custom` profile: exposes `custom_providers[].models.<id>` / `providers.<name>.models.<id>`
+  `context_length` + `capabilities.{vision,reasoning,tools}` through
+  `ProviderProfile.model_capabilities` and `get_model_context_length()`. Subclasses the bundled
+  `CustomProfile`, so upstream wire behavior is inherited; dynamic `dict` view reads config per
+  call (mtime-cached).
 
 ## Fork-Specific Changes (KsMaze)
 
